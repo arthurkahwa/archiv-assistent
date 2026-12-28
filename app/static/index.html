@@ -1,0 +1,984 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archiv-Assistent</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --line: #dde1e6; --text: #1f2328; --muted: #667085;
+    --green: #1a7f37; --green-bg: #e8f5ec; --blue: #1f5fbf; --blue-bg: #e7effb;
+    --yellow: #9a6700; --yellow-bg: #fff8db; --red: #b42318; --red-bg: #fdecea;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+         color: var(--text); background: var(--bg); display: flex; flex-direction: column; }
+  header { display: flex; align-items: center; gap: 24px; padding: 10px 20px; background: var(--panel);
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0; font-weight: 600; }
+  .status { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-left: auto; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #c4c9d0; margin-right: 5px; }
+  .dot.ok { background: var(--green); } .dot.bad { background: var(--red); }
+  nav { display: flex; gap: 4px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  nav button { border: 0; background: none; padding: 10px 16px; font: inherit; cursor: pointer; color: var(--muted);
+               border-bottom: 3px solid transparent; }
+  nav button.active { color: var(--text); font-weight: 600; }
+  nav button.active { border-color: var(--text); }
+  .auto { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; user-select: none; white-space: nowrap; }
+  .auto input { display: none; }
+  .auto .sw { width: 30px; height: 17px; border-radius: 9px; background: #c4c9d0; position: relative; transition: background .2s; flex: none; }
+  .auto .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: left .2s; }
+  .auto input:checked + .sw { background: var(--blue); }
+  .auto input:checked + .sw::after { left: 15px; }
+  .modes { display: flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .modes button { border: 0; background: var(--panel); font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; color: var(--muted); }
+  .modes button.on[data-m=local] { background: var(--green); color: #fff; }
+  .modes button.on[data-m=frontier] { background: var(--blue); color: #fff; }
+  .composer.frontier textarea { border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-bg); }
+  .composer.local textarea { border-color: var(--green); }
+  .msg.user .meta { font-size: 11px; }
+  .tag { font-size: 10px; font-weight: 600; padding: 0 6px; border-radius: 8px; margin-right: 4px; }
+  .tag.local { background: var(--green-bg); color: var(--green); } .tag.frontier { background: var(--blue-bg); color: var(--blue); }
+  nav .spacer { flex: 1; }
+  main { flex: 1; display: flex; min-height: 0; }
+  .view { display: none; flex: 1; min-height: 0; } .view.active { display: flex; }
+  .chatcol { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .banner { padding: 8px 20px; font-size: 13px; border-bottom: 1px solid var(--line); }
+  .banner.local { background: var(--green-bg); color: var(--green); }
+  .banner.frontier { background: var(--blue-bg); color: var(--blue); }
+  .transcript { flex: 1; overflow-y: auto; padding: 20px; }
+  .msg { max-width: 860px; margin: 0 auto 14px; padding: 10px 14px; border-radius: 8px; background: var(--panel);
+         border: 1px solid var(--line); }
+  .msg.user { background: #eef1f5; border-color: transparent; margin-left: auto; max-width: 700px; white-space: pre-wrap; }
+  .msg .meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .msg p { margin: 0 0 8px; } .msg p:last-child { margin-bottom: 0; }
+  .msg ul, .msg ol { margin: 0 0 8px; padding-left: 22px; }
+  .msg code { background: #f0f2f4; padding: 1px 4px; border-radius: 3px; font-size: 12.5px; }
+  .ref { display: inline-block; font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 4px; cursor: pointer;
+         background: var(--green-bg); color: var(--green); }
+  .ref.w { background: var(--yellow-bg); color: var(--yellow); }
+  .msg pre { background: #f0f2f4; padding: 8px 10px; border-radius: 6px; overflow-x: auto; font-size: 12.5px; }
+  .msg pre code { padding: 0; }
+  .msg .tw { overflow-x: auto; margin-bottom: 8px; } .msg th { position: static; }
+  .msg blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 3px solid var(--line); color: var(--muted); }
+  .diagram { overflow-x: auto; margin-bottom: 8px; } .diagram svg { max-width: 100%; height: auto; }
+  .figs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .figs figure { margin: 0; width: 200px; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .figs img { display: block; width: 100%; height: 150px; object-fit: contain; background: #e9ecef; }
+  .figs figcaption { font-size: 11px; color: var(--muted); padding: 4px 6px; word-break: break-all; }
+  .msg.web { border-left: 4px solid #e3b341; }
+  .msg.frontier-a { border-left: 4px solid var(--blue); }
+  .notice { padding: 10px 14px; border-radius: 8px; max-width: 860px; margin: 0 auto 14px; }
+  .notice.red { background: var(--red-bg); color: var(--red); border: 1px solid #f4c7c3; }
+  .offer { background: var(--yellow-bg); border: 1px solid #eed888; color: #4d3800; }
+  .offer h4 { margin: 0 0 8px; font-size: 14px; }
+  .offer .q { display: flex; gap: 6px; margin-bottom: 6px; }
+  .offer .q input { flex: 1; padding: 6px 8px; border: 1px solid #d9c46a; border-radius: 5px; font: inherit; }
+  .btn { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel);
+         cursor: pointer; } .btn:hover { background: #f0f2f4; }
+  .btn.primary { background: var(--text); color: #fff; border-color: var(--text); }
+  .btn.yellow { background: #e3b341; border-color: #c9952a; color: #2b1d00; }
+  .btn.small { padding: 2px 8px; font-size: 12px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .blocked { font-size: 12px; color: var(--red); margin-top: 6px; }
+  .composer { display: flex; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--line); background: var(--panel); }
+  .composer textarea { flex: 1; resize: none; height: 64px; padding: 8px 10px; border: 1px solid var(--line);
+                       border-radius: 6px; font: inherit; }
+  .composer .actions { display: flex; flex-direction: column; gap: 6px; }
+  .thinking { display: flex; align-items: center; gap: 10px; color: var(--muted); max-width: 860px; margin: 0 auto 14px; }
+  .spinner { width: 16px; height: 16px; border: 2px solid #c4c9d0; border-top-color: var(--text); border-radius: 50%;
+             animation: spin .8s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+  aside { width: 380px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 14px; }
+  aside h3 { margin: 0 0 10px; font-size: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; cursor: pointer; }
+  .card:hover { border-color: #a9b1bb; } .card.hl { border-color: var(--green); box-shadow: 0 0 0 2px var(--green-bg); }
+  .card.webcard.hl { border-color: #e3b341; box-shadow: 0 0 0 2px var(--yellow-bg); }
+  .card .t { font-weight: 600; } .card .s { font-size: 12px; color: var(--muted); word-break: break-all; }
+  .card .x { font-size: 12px; margin-top: 4px; color: #3d444d; }
+  .chip { display: inline-block; font-size: 11px; background: #eef1f5; border-radius: 10px; padding: 0 7px; margin: 2px 3px 0 0; }
+  .empty { color: var(--muted); font-size: 13px; }
+  .page { flex: 1; overflow-y: auto; padding: 20px; }
+  .page h2 { margin: 0 0 12px; font-size: 16px; }
+  table { border-collapse: collapse; width: 100%; background: var(--panel); font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #f0f2f4; font-weight: 600; position: sticky; top: 0; }
+  .progress { height: 10px; background: #e4e7eb; border-radius: 5px; overflow: hidden; margin: 10px 0; max-width: 600px; }
+  .progress div { height: 100%; background: var(--green); width: 0; transition: width .3s; }
+  .stats { display: flex; gap: 20px; flex-wrap: wrap; margin: 10px 0 16px; font-size: 13px; color: var(--muted); }
+  .stats b { color: var(--text); }
+  .modal { position: fixed; inset: 0; background: rgba(15, 20, 25, .5); display: none; align-items: center;
+           justify-content: center; z-index: 10; } .modal.open { display: flex; }
+  .modal .box { background: var(--panel); width: min(1100px, 94vw); max-height: 92vh; border-radius: 10px;
+                display: flex; flex-direction: column; overflow: hidden; }
+  .modal .head { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .modal .head b { flex: 1; }
+  .modal .body { display: flex; min-height: 0; flex: 1; }
+  .modal .pv { flex: 1; overflow: auto; background: #e9ecef; display: flex; justify-content: center; align-items: flex-start; padding: 10px; }
+  .modal .pv img { max-width: 100%; box-shadow: 0 1px 4px rgba(0,0,0,.2); background: #fff; }
+  .modal .side { width: 320px; overflow-y: auto; padding: 12px; border-left: 1px solid var(--line); }
+  .dec-allow { color: var(--green); font-weight: 600; } .dec-block { color: var(--red); font-weight: 600; }
+/* „Inhalt“ erhält den gesamten Rest; alle anderen Spalten sind schmal und fest */
+  #view-audit table { table-layout: fixed; }
+  #view-audit td { overflow-wrap: anywhere; }
+  #view-audit th:nth-child(1) { width: 100px; }
+  #view-audit th:nth-child(2) { width: 90px; }
+  #view-audit th:nth-child(3) { width: 105px; }
+  #audit-grund { width: 130px; }
+  #audit-griff { position: absolute; left: 0; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none;
+                 border-left: 2px solid var(--line); }
+  #audit-griff:hover { border-left-color: var(--green); }
+  .payload { white-space: pre-wrap; word-break: break-word; font-size: 12px; }
+  /* Anmeldung, Nutzeranzeige, Rollen */
+  .userbox { display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; }
+  .badge { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 8px; background: var(--blue-bg); color: var(--blue); }
+  .login { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .login-card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 24px;
+                width: min(340px, 100%); display: flex; flex-direction: column; gap: 12px; }
+  .login-card h2 { margin: 0; font-size: 16px; }
+  .login-card label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+  .login-card input { font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
+  .login-error { color: var(--red); font-size: 13px; min-height: 1.5em; }
+  body.boot header .status, body.boot .userbox, body.boot nav, body.boot main, body.boot #login { display: none; }
+  body.anon header .status, body.anon .userbox, body.anon nav, body.anon main { display: none; }
+  body:not(.anon) #login { display: none; }
+  body:not(.admin) .admin-only { display: none !important; }
+  /* Administration */
+  .adm-sec { margin-bottom: 22px; max-width: 760px; }
+  .adm-sec h3 { margin: 0 0 8px; font-size: 14px; }
+  .adm-sec table td.c, .adm-sec table th.c { text-align: center; }
+  .hint { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .adm-sec textarea { width: 100%; font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+  .ok-msg { color: var(--green); font-weight: 600; } .err-msg { color: var(--red); }
+</style>
+</head>
+<body class="boot">
+<header>
+  <h1>Archiv-Assistent</h1>
+  <div class="status">
+    <span><span class="dot" id="st-llm"></span>Lokales Modell</span>
+    <span><span class="dot" id="st-embed"></span>Embeddings</span>
+    <span><span class="dot" id="st-gw"></span>Gateway</span>
+    <span><span class="dot" id="st-fr"></span>Frontier konfiguriert</span>
+  </div>
+  <div class="userbox">
+    <span id="who"></span><span class="badge admin-only">IT-Admin</span>
+    <button class="btn small" id="logout">Abmelden</button>
+  </div>
+</header>
+<!-- Anmeldemaske (statt der App, solange niemand angemeldet ist) -->
+<div id="login" class="login">
+  <form class="login-card" id="login-form" autocomplete="on">
+    <h2>Anmeldung</h2>
+    <label>Benutzername<input id="login-user" name="username" autocomplete="username"></label>
+    <label>Passwort<input id="login-pass" name="password" type="password" autocomplete="current-password"></label>
+    <button class="btn primary" id="login-btn" type="submit">Anmelden</button>
+    <div class="login-error" id="login-error"></div>
+  </form>
+</div>
+<nav>
+  <button data-view="chat" class="active">Assistent</button>
+  <span class="spacer"></span>
+  <button data-view="archive" class="admin-only">Archiv</button>
+  <button data-view="audit" class="admin-only">Protokoll</button>
+  <button data-view="admin" class="admin-only">Administration</button>
+</nav>
+<main>
+  <section class="view active" id="view-chat">
+    <div class="chatcol">
+      <div class="banner local" id="banner"></div>
+      <div class="transcript" id="transcript"></div>
+      <div class="composer local" id="composer">
+        <textarea id="input" placeholder="Frage eingeben … (Enter sendet, Umschalt+Enter für neue Zeile)"></textarea>
+        <div class="actions">
+          <label class="auto" id="auto-wrap" title="Ein: Erfüllt eine Frage die Kriterien der IT, geht sie ohne Rückfrage an Claude (nur der Fragetext).">
+            <input type="checkbox" id="auto-claude"><span class="sw"></span> AI automatisch fragen
+          </label>
+          <!-- Modellliste für Claude (sichtbar, wenn der Schalter an ist; sonst im Antwortkasten) -->
+          <select id="model" style="display:none;font:inherit;font-size:12px;padding:3px"></select>
+          <button class="btn primary" id="send">Senden</button>
+          <button class="btn small" id="clear">Verlauf löschen</button>
+        </div>
+      </div>
+    </div>
+    <aside id="sources"><h3>Quellen</h3><div class="empty">Noch keine Quellen.</div></aside>
+  </section>
+  <section class="view" id="view-archive">
+    <div class="page">
+      <h2>Archiv</h2>
+      <button class="btn primary" id="ingest-btn">Archiv indexieren</button>
+      <label style="margin-left:10px;font-size:13px"><input type="checkbox" id="ingest-force"> Alles neu einlesen</label>
+      <div class="progress"><div id="ingest-bar"></div></div>
+      <div id="ingest-text" class="empty"></div>
+      <div class="stats" id="stats"></div>
+      <table><thead><tr><th>Titel</th><th>Projekt</th><th>Art</th><th>Status</th><th>Hinweis</th><th>Abschnitte</th></tr></thead>
+        <tbody id="doc-table"></tbody></table>
+    </div>
+  </section>
+  <section class="view" id="view-audit">
+    <div class="page">
+      <h2>Protokoll des Gateways <button class="btn small" id="audit-reload">Aktualisieren</button></h2>
+      <div id="audit-error" class="notice red" style="display:none;margin:0 0 10px"></div>
+      <table><thead><tr><th>Zeit (UTC)</th><th>Art</th><th>Entscheidung</th><th id="audit-grund">Grund</th><th id="audit-inhalt"><span id="audit-griff" title="Ziehen, um die Spaltenbreite zu ändern"></span>Inhalt</th></tr></thead>
+        <tbody id="audit-table"></tbody></table>
+    </div>
+  </section>
+  <section class="view" id="view-admin">
+    <div class="page">
+      <h2>Administration</h2>
+      <div class="hint" style="margin-bottom:14px">Einstellungen gelten serverseitig für alle Nutzer des Teams; Standard: aus.</div>
+      <div id="adm-error" class="notice red" style="display:none;margin:0 0 10px"></div>
+      <div class="adm-sec">
+        <h3>Teams</h3>
+        <table><thead><tr><th>Team</th><th class="c">Claude erlaubt</th></tr></thead>
+          <tbody id="adm-teams"></tbody></table>
+      </div>
+      <div class="adm-sec">
+        <h3>Schalter „AI automatisch fragen“</h3>
+        <div class="hint">Eine Frage geht nur dann automatisch an Claude, wenn der Nutzer den Schalter eingeschaltet hat und alle aktiven Kriterien erfüllt sind.</div>
+        <p style="margin:0 0 4px"><b>Teams</b> (nur mit Claude-Freigabe wählbar)</p>
+        <div id="adm-auto-teams" style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:10px"></div>
+        <p style="margin:0 0 6px"><label><input type="checkbox" id="adm-no-answer"> Nur wenn das Archiv keine Antwort hat</label></p>
+        <p style="margin:0 0 10px"><label><input type="checkbox" id="adm-no-conf"> Nur wenn die Frage keine vertraulichen Begriffe (Sperrliste) enthält</label></p>
+        <p style="margin:0 0 10px"><label>Mindest-Trefferwert der Suche (0–1, 0 = aus)
+          <input type="number" id="adm-score" min="0" max="1" step="0.05" style="width:80px;font:inherit;padding:3px 6px"></label></p>
+        <div class="hint">Themen-Stichwörter, eines pro Zeile: mindestens eines muss in der Frage vorkommen. Leer = nicht geprüft.</div>
+        <textarea id="adm-keywords" rows="4"></textarea>
+      </div>
+      <div class="adm-sec">
+        <h3>Freigegebene Modelle</h3>
+        <table><thead><tr><th>Modell</th><th class="c">Freigegeben</th><th class="c">Standardmodell</th></tr></thead>
+          <tbody id="adm-models"></tbody></table>
+      </div>
+      <div class="adm-sec">
+        <h3>Zusätzliche Sperrbegriffe</h3>
+        <div class="hint">Werden zusätzlich zur automatisch erkannten Sperrliste vom Gateway blockiert (z. B. Bauherren, Personen). Ein Begriff pro Zeile.</div>
+        <textarea id="adm-block" rows="6"></textarea>
+      </div>
+      <div class="adm-sec"><button class="btn primary" id="adm-save">Speichern</button> <span id="adm-msg" style="margin-left:8px"></span></div>
+      <h2 style="margin-top:28px">Nutzung <button class="btn small" id="usage-reload">Aktualisieren</button></h2>
+      <div id="usage-error" class="notice red" style="display:none;margin:0 0 10px"></div>
+      <div class="adm-sec">
+        <h3>Nach Team</h3>
+        <table><thead><tr><th>Team</th><th>Lokal</th><th>Claude</th><th>Claude automatisch</th><th>Internet</th></tr></thead>
+          <tbody id="usage-team"></tbody></table>
+      </div>
+      <div class="adm-sec">
+        <h3>Nach Nutzer</h3>
+        <table><thead><tr><th>Benutzer</th><th>Team</th><th>Lokal</th><th>Claude</th><th>Claude automatisch</th><th>Internet</th></tr></thead>
+          <tbody id="usage-user"></tbody></table>
+      </div>
+      <div class="adm-sec" style="max-width:none">
+        <h3>Letzte Anfragen</h3>
+        <table><thead><tr><th>Zeitpunkt</th><th>Benutzer</th><th>Team</th><th>Art</th><th>Modell</th><th>Automatisch</th></tr></thead>
+          <tbody id="usage-recent"></tbody></table>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="modal" id="modal">
+  <div class="box">
+    <div class="head"><b id="pv-title"></b><a id="pv-open" class="btn small" target="_blank">Original öffnen</a>
+      <button class="btn small" id="pv-close">Schließen</button></div>
+    <div class="body"><div class="pv" id="pv-main"></div><div class="side" id="pv-side"></div></div>
+  </div>
+</div>
+<script>
+"use strict";
+// ---------- Hilfsfunktionen ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const BANNERS = {
+  local: "Jede Frage wird zuerst im lokalen Archiv beantwortet – nichts verlässt das Büronetz. Nur auf Ihren Klick geht die Frage an Claude oder ins Internet.",
+  frontier: "Frontier: Nur Ihr hier eingegebener Text wird über das Gateway an Anthropic gesendet. Keine Archivinhalte.",
+  noclaude: "Claude ist für Ihr Team nicht freigegeben. Jede Frage wird im lokalen Archiv beantwortet – nichts verlässt das Büronetz. Nur auf Ihren Klick werden allgemeine Suchbegriffe ins Internet gesendet."
+};
+// API-Aufruf; 401 → Anmeldemaske, Fehler tragen den HTTP-Status in err.status
+async function api(path, opts = {}) {
+  const r = await fetch(path, {headers: {"Content-Type": "application/json"}, credentials: "same-origin", ...opts});
+  if (!r.ok) {
+    let d = ""; try { d = (await r.json()).detail; } catch (e) { d = ""; }
+    if (!d) d = r.statusText || ("HTTP " + r.status);
+    if (r.status === 401) showLogin();
+    const err = new Error(typeof d === "string" ? d : JSON.stringify(d)); err.status = r.status;
+    throw err;
+  }
+  return r.json();
+}
+
+// ---------- Anmeldung und Berechtigungen ----------
+let me = null;           // Antwort von /api/me (null = nicht angemeldet)
+let healthTimer = null;
+// localStorage-Schlüssel sind pro Benutzer getrennt
+const lsKey = (k) => k + ":" + (me ? me.username : "");
+const lsGet = (k) => { try { return localStorage.getItem(lsKey(k)); } catch (e) { return null; } };
+const lsSet = (k, v) => { if (!me) return; try { localStorage.setItem(lsKey(k), v); } catch (e) {} };
+const canClaude = () => !!(me && me.frontier_allowed);
+const canAuto = () => !!(me && me.frontier_allowed && me.auto_allowed);
+const isAdmin = () => !!(me && me.role === "admin");
+
+// Markdown: Absätze, Überschriften, Listen, Tabellen, Code, Zitate, Links, Quellenverweise, Mermaid.
+// Alles wird zuerst maskiert (esc); Bilder aus dem Antworttext werden bewusst nicht geladen.
+function inline(s) {
+  return String(s).split(/(`[^`]+`)/).map((part) => {
+    if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) return "<code>" + esc(part.slice(1, -1)) + "</code>";
+    return esc(part)
+      // Linkziel bleibt sichtbar, damit niemand unbemerkt eine fremde Adresse öffnet
+      .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '$1 (<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>)')
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+      .replace(/(^|[^*\w])\*([^*\s][^*]*)\*(?![*\w])/g, "$1<i>$2</i>")
+      .replace(/\[([QW]\d+)\]/g, (m, r) => `<span class="ref${r[0] === "W" ? " w" : ""}" data-ref="${r}">${r}</span>`);
+  }).join("");
+}
+const cells = (line) => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+function md(text) {
+  const out = []; let list = null, para = [];
+  const flushPara = () => { if (para.length) { out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = []; } };
+  const flushList = () => { if (list) { out.push(`<${list.tag}>` + list.items.map((i) => "<li>" + inline(i) + "</li>").join("") + `</${list.tag}>`); list = null; } };
+  const flush = () => { flushPara(); flushList(); };
+  const lines = String(text || "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = line.match(/^\s*```\s*([\w-]*)/);
+    if (fence) {
+      flush(); const code = [];
+      while (++i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i]);
+      out.push(`<pre${fence[1] === "mermaid" ? ' class="mermaid-src"' : ""}><code>${esc(code.join("\n"))}</code></pre>`);
+      continue;
+    }
+    if (line.includes("|") && /^[\s|:-]*-[\s|:-]*$/.test(lines[i + 1] || "") && (lines[i + 1] || "").includes("|")) {
+      flush(); const head = cells(line), rows = []; i++;
+      while (i + 1 < lines.length && lines[i + 1].includes("|")) rows.push(cells(lines[++i]));
+      out.push('<div class="tw"><table><thead><tr>' + head.map((c) => "<th>" + inline(c) + "</th>").join("") + "</tr></thead><tbody>" +
+        rows.map((r) => "<tr>" + head.map((_, n) => "<td>" + inline(r[n] || "") + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>");
+      continue;
+    }
+    const ul = line.match(/^\s*[-*•]\s+(.*)/), ol = line.match(/^\s*\d+[.)]\s+(.*)/), h = line.match(/^#{1,6}\s+(.*)/), q = line.match(/^\s*>\s?(.*)/);
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) { flush(); out.push("<hr>"); }
+    else if (ul || ol) {
+      flushPara(); const tag = ul ? "ul" : "ol";
+      if (!list || list.tag !== tag) { flushList(); list = {tag, items: []}; }
+      list.items.push((ul || ol)[1]);
+    } else if (!line.trim()) flush();
+    else if (h) { flush(); out.push("<p><b>" + inline(h[1]) + "</b></p>"); }
+    else if (q) { flush(); out.push("<blockquote>" + inline(q[1]) + "</blockquote>"); }
+    else { flushList(); para.push(line); }
+  }
+  flush();
+  return out.join("");
+}
+
+// Mermaid liegt lokal unter /static (kein CDN). Fehlt die Datei oder ist das Diagramm fehlerhaft, bleibt der Quelltext stehen.
+let mermaidLoad = null, mermaidNr = 0;
+const mermaidSvg = new Map();
+function loadMermaid() {
+  return mermaidLoad || (mermaidLoad = new Promise((ok, fail) => {
+    const s = document.createElement("script"); s.src = "/static/mermaid.min.js";
+    s.onload = () => { window.mermaid.initialize({startOnLoad: false, securityLevel: "strict"}); ok(window.mermaid); };
+    s.onerror = fail; document.head.appendChild(s);
+  }));
+}
+async function drawMermaid(root) {
+  for (const pre of root.querySelectorAll("pre.mermaid-src")) {
+    const src = pre.textContent;
+    try {
+      if (!mermaidSvg.has(src)) mermaidSvg.set(src, (await (await loadMermaid()).render("mm" + ++mermaidNr, src)).svg);
+      const d = document.createElement("div"); d.className = "diagram"; d.innerHTML = mermaidSvg.get(src);
+      pre.replaceWith(d);
+    } catch (e) { /* Quelltext bleibt sichtbar */ }
+  }
+}
+
+// ---------- Zustand: ein gemeinsamer Verlauf, jeder Eintrag merkt sich seinen Modus ----------
+// Der Verlauf wird erst nach der Anmeldung geladen (onLogin)
+let chat = [];
+let mode = "local", busy = false, activeEntry = null;
+const save = () => lsSet("chat", JSON.stringify(chat));
+
+// Verlauf für das Backend: nur Fragen und Antworten DIESES Modus.
+// Wichtig: An das Frontier-Modell gehen nie lokale Fragen oder Antworten.
+function historyOf(m, upto) {
+  return chat.slice(0, upto).filter((e) => e.mode === m && (e.role === "user" || e.role === "assistant") && e.content)
+    .map((e) => ({role: e.role, content: e.content}));
+}
+
+// Ablauf: immer zuerst lokal; Claude (Frontier) nur als Rückfall auf ausdrücklichen Klick.
+function setMode() {
+  mode = "local";
+  // Schalter nur zeigen, wenn das Team Claude und die automatische Weitergabe erlaubt
+  if (!canAuto()) $("auto-claude").checked = false;
+  $("auto-wrap").style.display = canAuto() ? "" : "none";
+  const auto = canAuto() && $("auto-claude").checked;
+  $("banner").className = "banner " + (auto ? "frontier" : "local");
+  $("banner").textContent = !canClaude() ? BANNERS.noclaude : auto
+    ? "Jede Frage wird zuerst im lokalen Archiv beantwortet. Erfüllt sie die Kriterien der IT, geht sie (nur der Fragetext, keine Archivinhalte) automatisch an Claude."
+    : BANNERS.local;
+  $("model").style.display = auto && $("model").options.length ? "" : "none";
+  if (me) $("input").focus();
+}
+$("auto-claude").onchange = () => { lsSet("auto-claude", $("auto-claude").checked ? "1" : "0"); setMode(); };
+$("model").onchange = () => lsSet("frontier-model", $("model").value);
+// Modellliste aus /api/me füllen; letzte Wahl nur übernehmen, wenn sie noch freigegeben ist
+function fillModels() {
+  const sel = $("model"), models = (me && me.models) || [];
+  sel.innerHTML = models.map((x) => `<option value="${esc(x)}">${esc(x.replace(/^claude-/, ""))}</option>`).join("");
+  const keep = lsGet("frontier-model");
+  if (keep && models.includes(keep)) sel.value = keep;
+  else if (me && me.default_model && models.includes(me.default_model)) sel.value = me.default_model;
+}
+function modelSelect() {
+  const sel = document.createElement("select");
+  sel.style = "font:inherit;font-size:12px;padding:3px";
+  sel.innerHTML = $("model").innerHTML; sel.value = $("model").value;
+  if (!sel.options.length) sel.style.display = "none";
+  sel.onclick = (ev) => ev.stopPropagation();
+  sel.onchange = () => { $("model").value = sel.value; lsSet("frontier-model", sel.value); };
+  return sel;
+}
+// Frage des Nutzers zu einer lokalen Antwort (nächste Nutzerfrage davor)
+function questionFor(idx) {
+  let qi = idx - 1; while (qi >= 0 && !(chat[qi].role === "user" && chat[qi].mode !== "frontier")) qi--;
+  return {qi, text: qi >= 0 ? chat[qi].content : ""};
+}
+
+// ---------- Darstellung ----------
+function renderTranscript() {
+  const t = $("transcript"); t.innerHTML = "";
+  if (!chat.length) {
+    t.innerHTML = `<div class="empty" style="text-align:center;margin-top:40px">Stellen Sie eine Frage. Das Archiv wird zuerst durchsucht;
+      findet es nichts, können Sie die Frage an Claude oder ins Internet weitergeben.</div>`;
+  }
+  chat.forEach((e, i) => t.appendChild(renderEntry(e, i)));
+  if (busy) {
+    const d = document.createElement("div"); d.className = "thinking";
+    d.innerHTML = `<div class="spinner"></div>${busy === "frontier" ? "Claude antwortet…" : "Archiv wird durchsucht, lokales Modell denkt nach…"}`;
+    t.appendChild(d);
+  }
+  t.scrollTop = t.scrollHeight;
+}
+
+// Bilder und PDF-Seiten der in der Antwort zitierten Quellen direkt im Verlauf zeigen (höchstens 6)
+function figures(e) {
+  const box = document.createElement("div"); box.className = "figs";
+  const seen = new Set();
+  for (const s of e.sources || []) {
+    if (!String(e.content || "").includes(`[${s.ref}]`)) continue;
+    const pdf = s.kind === "pdf" || /\.pdf$/i.test(s.rel_path || "");
+    if (!pdf && !(IMG_RE.test(s.rel_path || "") || s.kind === "image" || s.kind === "photo")) continue;
+    const page = pdf ? parseInt(s.page, 10) || 1 : 1, key = s.doc_id + ":" + page;
+    if (seen.has(key) || seen.size >= 6) continue;
+    seen.add(key);
+    const f = document.createElement("figure");
+    f.innerHTML = `<img src="/api/files/${encodeURIComponent(s.doc_id)}/page/${page}.png" alt="${esc(s.title || s.rel_path)}">
+      <figcaption>${esc(s.ref)} · ${esc(s.title || s.rel_path)}${pdf ? " · Seite " + page : ""}</figcaption>`;
+    f.querySelector("img").onerror = () => f.remove();
+    f.onclick = (ev) => { ev.stopPropagation(); openPreview(s.doc_id, s.page, s.kind, s.title || s.rel_path, s.rel_path); };
+    box.appendChild(f);
+  }
+  return box;
+}
+
+function renderEntry(e, idx) {
+  const d = document.createElement("div");
+  const em = e.mode || "local";
+  if (e.role === "user") {
+    d.className = "msg user";
+    d.innerHTML = `<div class="meta"><span class="tag ${em}">${em === "frontier" ? "an Claude gesendet" : "Archiv"}</span></div>`;
+    d.appendChild(document.createTextNode(e.content)); return d;
+  }
+  if (e.role === "blocked") {
+    d.className = "notice red";
+    d.innerHTML = `<b>Vom Gateway blockiert.</b> ${esc(e.reason)}` +
+      (e.matches && e.matches.length ? `<div>Treffer: ${e.matches.map((m) => `<span class="chip">${esc(typeof m === "string" ? m : JSON.stringify(m))}</span>`).join("")}</div>` : "") +
+      `<div style="font-size:12px;margin-top:4px">Die Nachricht wurde nicht gesendet.</div>`;
+    return d;
+  }
+  if (e.role === "error") { d.className = "notice red"; d.textContent = e.content; return d; }
+  d.className = "msg" + (e.web ? " web" : "") + (em === "frontier" ? " frontier-a" : "");
+  const meta = e.web ? "Lokales Modell · Archiv + Internet" : em === "frontier" ? `Claude${e.model ? " · " + esc(e.model.replace(/^claude-/, "")) : ""} · ohne Archivinhalte` : "Lokales Modell · Archiv";
+  d.innerHTML = `<div class="meta">${meta}</div>` + md(e.content);
+  drawMermaid(d);
+  if (e.blocked_queries && e.blocked_queries.length) {
+    d.innerHTML += e.blocked_queries.map((b) => `<div class="blocked">Suchanfrage blockiert: „${esc(b.query)}“ – ${esc(b.reason)}</div>`).join("");
+  }
+  d.appendChild(figures(e));
+  d.addEventListener("click", (ev) => {
+    const r = ev.target.closest(".ref");
+    showSources(e, r ? r.dataset.ref : null);
+  });
+  if (e.autoNote) {
+    const n = document.createElement("div"); n.className = "s"; n.style = "font-size:12px;color:var(--blue);margin-top:6px";
+    n.textContent = "Kriterien erfüllt – Frage automatisch an Claude weitergegeben (Schalter „AI automatisch fragen“).";
+    d.appendChild(n);
+  }
+  if (e.autoUnmet && e.autoUnmet.length) {
+    const n = document.createElement("div"); n.style = "font-size:12px;color:var(--muted);margin-top:6px";
+    n.textContent = "Nicht automatisch an Claude: " + e.autoUnmet.join("; ") + ".";
+    d.appendChild(n);
+  }
+  if (e.offer_web && e.offerState === "open") d.appendChild(renderOffer(e, idx));
+  else if (em === "local" && !e.web && !e.claudeAsked && canClaude()) {
+    // Auch bei einer Archivantwort kann der Nutzer die Frage zusätzlich an Claude geben
+    const bar = document.createElement("div"); bar.style = "margin-top:8px;display:flex;gap:6px;align-items:center";
+    const b = document.createElement("button"); b.className = "btn small"; b.textContent = "Stattdessen AI fragen";
+    const sel = modelSelect();
+    b.onclick = (ev) => { ev.stopPropagation(); askClaude(idx, sel.value, false); };
+    bar.append(b, sel); d.appendChild(bar);
+  }
+  return d;
+}
+
+function renderOffer(e, idx) {
+  const box = document.createElement("div"); box.className = "notice offer"; box.style.margin = "10px 0 0";
+  const q = questionFor(idx).text;
+  box.innerHTML = `<h4>Keine Antwort im Archiv gefunden.</h4>
+    <div class="clbox" style="border:1px solid #b9cdee;background:var(--blue-bg);color:#123;border-radius:6px;padding:8px;margin-bottom:10px">
+      <b>AI fragen</b> – gesendet wird nur Ihre Frage, ohne Archivinhalte:
+      <div style="font-size:12px;margin:6px 0;white-space:pre-wrap">„${esc(q)}“</div>
+      <div class="cl" style="display:flex;gap:6px;align-items:center"><button class="btn primary" data-a="claude">AI fragen</button></div>
+    </div>
+    <b>Oder im Internet suchen</b>
+    <div style="font-size:12px;margin:4px 0 8px">Nur die folgenden allgemeinen Suchbegriffe werden über das Gateway gesendet. Bitte prüfen und bei Bedarf anpassen.</div>
+    <div class="qs"></div>
+    <button class="btn small" data-a="add">+ Suchanfrage</button>
+    <div style="margin-top:10px;display:flex;gap:8px"><button class="btn yellow" data-a="go">Suche freigeben</button>
+    <button class="btn" data-a="cancel">Abbrechen</button></div>`;
+  // Ohne Freigabe für das Team: Claude-Kasten entfernen, Websuche bleibt
+  const sel = modelSelect();
+  if (canClaude()) box.querySelector(".cl").appendChild(sel); else box.querySelector(".clbox").remove();
+  const qs = box.querySelector(".qs");
+  const addRow = (v) => {
+    const row = document.createElement("div"); row.className = "q";
+    row.innerHTML = `<input value="${esc(v)}"><button class="btn small" title="Entfernen">✕</button>`;
+    row.querySelector("button").onclick = (ev) => { ev.stopPropagation(); row.remove(); };
+    row.querySelector("input").onclick = (ev) => ev.stopPropagation();
+    qs.appendChild(row);
+  };
+  (e.proposed_queries && e.proposed_queries.length ? e.proposed_queries : [""]).forEach(addRow);
+  box.addEventListener("click", (ev) => {
+    const a = ev.target.dataset.a; if (!a) return; ev.stopPropagation();
+    if (a === "add") addRow("");
+    if (a === "claude") { if (!busy) askClaude(idx, sel.value, false); return; }
+    if (a === "cancel") { e.offerState = "cancelled"; save(); renderTranscript(); }
+    if (a === "go") {
+      const queries = [...qs.querySelectorAll("input")].map((i) => i.value.trim()).filter(Boolean);
+      if (!queries.length || busy) return;
+      runWeb(idx, queries);
+    }
+  });
+  return box;
+}
+
+function showSources(e, ref) {
+  activeEntry = e;
+  const a = $("sources"); a.innerHTML = "<h3>Quellen</h3>";
+  const src = e.sources || [], web = e.web_sources || [];
+  if (!src.length && !web.length) a.innerHTML += `<div class="empty">${e.mode === "frontier" ? "Frontier-Antworten verwenden keine Archivquellen." : "Keine Quellen."}</div>`;
+  for (const s of src) {
+    const c = document.createElement("div"); c.className = "card" + (s.ref === ref ? " hl" : ""); c.dataset.ref = s.ref;
+    c.innerHTML = `<div><span class="ref">${esc(s.ref)}</span> <span class="t">${esc(s.title || s.rel_path)}</span></div>
+      <div class="s">${s.project ? esc(s.project) + " · " : ""}${esc(s.rel_path)}${s.page ? " · Seite " + esc(s.page) : ""} · Relevanz ${esc(s.score)}</div>
+      <div class="x">${esc(s.excerpt)}${s.excerpt && s.excerpt.length >= 300 ? " …" : ""}</div>`;
+    c.onclick = () => openPreview(s.doc_id, s.page, s.kind, s.title || s.rel_path, s.rel_path);
+    a.appendChild(c);
+  }
+  if (web.length) a.innerHTML += "<h3 style='margin-top:14px'>Internetquellen</h3>";
+  for (const w of web) {
+    const c = document.createElement("a"); c.className = "card webcard" + (w.ref === ref ? " hl" : ""); c.dataset.ref = w.ref;
+    c.href = w.url; c.target = "_blank"; c.rel = "noopener noreferrer"; c.style = "display:block;color:inherit;text-decoration:none";
+    c.innerHTML = `<div><span class="ref w">${esc(w.ref)}</span> <span class="t">${esc(w.title)}</span></div>
+      <div class="s">${esc(w.url)}</div><div class="x">${esc(w.snippet)}</div>`;
+    a.appendChild(c);
+  }
+  if (e.related && e.related.length) {
+    a.innerHTML += "<h3 style='margin-top:14px'>Verwandte Dokumente</h3>" + relatedHtml(e.related);
+    bindRelated(a);
+  }
+  // Nach innerHTML += müssen Klick-Handler der Quellenkarten neu gesetzt werden
+  a.querySelectorAll(".card[data-ref^='Q']").forEach((c) => {
+    const s = src.find((x) => x.ref === c.dataset.ref);
+    if (s) c.onclick = () => openPreview(s.doc_id, s.page, s.kind, s.title || s.rel_path, s.rel_path);
+  });
+  const hl = a.querySelector(".hl"); if (hl) hl.scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+
+function relatedHtml(list) {
+  return list.map((r) => `<div class="card rel" data-id="${esc(r.doc_id)}" data-kind="${esc(r.kind)}" data-title="${esc(r.title || r.rel_path)}" data-path="${esc(r.rel_path)}">
+    <div class="t">${esc(r.title || r.rel_path)}</div><div class="s">${r.project ? esc(r.project) + " · " : ""}${esc(r.rel_path)}</div>
+    <div>${(r.shared || []).map((n) => `<span class="chip">${esc(n)}</span>`).join("")}</div></div>`).join("");
+}
+function bindRelated(root) {
+  root.querySelectorAll(".card.rel").forEach((c) => c.onclick = () => openPreview(c.dataset.id, 1, c.dataset.kind, c.dataset.title, c.dataset.path));
+}
+
+// ---------- Vorschau ----------
+const IMG_RE = /\.(jpe?g|png|heic|tiff?|webp|bmp|gif)$/i;
+async function openPreview(id, page, kind, title, path) {
+  $("pv-title").textContent = title || ""; $("pv-open").href = `/api/files/${id}`;
+  const pv = $("pv-main"), side = $("pv-side");
+  const p = parseInt(page, 10) || 1;
+  if (/\.pdf$/i.test(path || "") || kind === "pdf") pv.innerHTML = `<img src="/api/files/${id}/page/${p}.png" alt="Seite ${p}">`;
+  else if (IMG_RE.test(path || "") || kind === "image" || kind === "photo") pv.innerHTML = `<img src="/api/files/${id}/page/1.png" alt="">`;
+  else pv.innerHTML = `<div style="padding:40px;text-align:center">Keine Vorschau für diesen Dateityp.<br><br><a class="btn" href="/api/files/${id}" target="_blank">Datei öffnen</a></div>`;
+  side.innerHTML = `<div class="empty">Lade Details…</div>`;
+  $("modal").classList.add("open");
+  try {
+    const d = await api(`/api/documents/${id}`);
+    side.innerHTML = `<div class="s" style="font-size:12px;color:var(--muted);word-break:break-all">${esc(d.rel_path)}<br>${d.project ? "Projekt: " + esc(d.project) + "<br>" : ""}Art: ${esc(d.kind)}${page ? " · Seite " + esc(page) : ""}</div>` +
+      ((d.entities || []).length ? `<h3 style="margin:12px 0 6px;font-size:13px">Erkannte Begriffe</h3>` + d.entities.slice(0, 30).map((x) => `<span class="chip" title="${esc(x.type)}">${esc(x.name)}</span>`).join("") : "") +
+      `<h3 style="margin:12px 0 6px;font-size:13px">Verwandte Dokumente</h3>` + ((d.related || []).length ? relatedHtml(d.related) : `<div class="empty">Keine.</div>`);
+    bindRelated(side);
+  } catch (err) { side.innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+}
+$("pv-close").onclick = () => $("modal").classList.remove("open");
+$("modal").onclick = (ev) => { if (ev.target.id === "modal") $("modal").classList.remove("open"); };
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") $("modal").classList.remove("open"); });
+
+// ---------- Senden ----------
+async function send() {
+  const text = $("input").value.trim();
+  if (!text || busy) return;
+  const m = "local", history = historyOf(m);
+  chat.push({role: "user", mode: m, content: text}); save();
+  $("input").value = ""; setBusy(m);
+  try {
+    const r = await api("/api/chat", {method: "POST", body: JSON.stringify({mode: m, message: text, history})});
+    if (r.blocked) chat.push({role: "blocked", mode: m, reason: r.reason, matches: r.matches || []});
+    else if (r.error) chat.push({role: "error", mode: m, content: r.error});
+    else {
+      const e = {role: "assistant", mode: m, content: r.answer, model: r.model, sources: r.sources || [], related: r.related || [],
+                 offer_web: !!r.offer_web, proposed_queries: r.proposed_queries || [], offerState: r.offer_web ? "open" : null};
+      chat.push(e); showSources(e);
+      // Schalter an und Kriterien erfüllt → Frage ohne Rückfrage an Claude
+      const autoOn = canAuto() && $("auto-claude").checked;
+      if (autoOn && !r.auto_forward && e.offer_web) e.autoUnmet = r.auto_unmet || [];
+      if (autoOn && r.auto_forward) {
+        if (e.offer_web) e.offerState = "auto";
+        e.autoNote = true;
+        save(); setBusy(false);
+        return askClaude(chat.length - 1, $("model").value, true);
+      }
+    }
+  } catch (err) { chat.push({role: "error", mode: m, content: "Fehler: " + err.message}); }
+  save(); setBusy(false);
+}
+
+async function runWeb(idx, queries) {
+  const e = chat[idx];
+  let qi = idx - 1; while (qi >= 0 && !(chat[qi].role === "user" && chat[qi].mode !== "frontier")) qi--;
+  const question = qi >= 0 ? chat[qi].content : "";
+  e.offerState = "approved"; e.proposed_queries = queries; save(); setBusy("local");
+  try {
+    const r = await api("/api/web", {method: "POST", body: JSON.stringify({question, queries, history: historyOf("local", Math.max(qi, 0))})});
+    const w = {role: "assistant", mode: "local", web: true, content: r.answer, sources: r.sources || [], web_sources: r.web_sources || [],
+               blocked_queries: r.blocked_queries || []};
+    chat.splice(idx + 1, 0, w); showSources(w);
+  } catch (err) { chat.splice(idx + 1, 0, {role: "error", mode: "local", content: "Websuche fehlgeschlagen: " + err.message}); }
+  save(); setBusy(false);
+}
+
+// Rückfall auf Claude: nur der Fragetext des Nutzers und der bisherige Claude-Verlauf gehen hinaus.
+// auto = true, wenn der Schalter „AI automatisch fragen“ den Aufruf ausgelöst hat
+async function askClaude(idx, model, auto = false) {
+  const e = chat[idx], q = questionFor(idx).text;
+  if (!q || busy || !canClaude()) return;
+  e.offerState = e.offer_web ? "claude" : e.offerState; e.claudeAsked = true;
+  const history = historyOf("frontier");
+  chat.push({role: "user", mode: "frontier", content: q}); save(); setBusy("frontier");
+  try {
+    const r = await api("/api/chat", {method: "POST", body: JSON.stringify({mode: "frontier", message: q, history, model: model || null, auto: !!auto})});
+    if (r.blocked) chat.push({role: "blocked", mode: "frontier", reason: r.reason, matches: r.matches || []});
+    else if (r.error) chat.push({role: "error", mode: "frontier", content: r.error});
+    else { const a = {role: "assistant", mode: "frontier", content: r.answer, model: r.model}; chat.push(a); showSources(a); }
+  } catch (err) {
+    // 403: Server verweigert Claude für dieses Team/Modell – Begründung anzeigen
+    chat.push({role: "error", mode: "frontier", content: (err.status === 403 ? "Nicht erlaubt: " : "Fehler: ") + err.message});
+  }
+  save(); setBusy(false);
+}
+
+function setBusy(b) { busy = b; $("send").disabled = !!b; renderTranscript(); }
+
+$("send").onclick = send;
+$("input").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); send(); } });
+$("clear").onclick = () => { if (busy) return; chat = []; save(); renderTranscript(); $("sources").innerHTML = "<h3>Quellen</h3><div class='empty'>Noch keine Quellen.</div>"; };
+
+// ---------- Navigation ----------
+function switchView(v) {
+  if (!isAdmin()) v = "chat";  // Archiv, Protokoll, Administration nur für IT-Admins
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === v));
+  const isChat = v === "chat";
+  $("view-chat").classList.toggle("active", isChat);
+  $("view-archive").classList.toggle("active", v === "archive");
+  $("view-audit").classList.toggle("active", v === "audit");
+  $("view-admin").classList.toggle("active", v === "admin");
+  if (isChat) {
+    renderTranscript();
+    const last = [...chat].reverse().find((e) => e.role === "assistant");
+    if (last) showSources(last); else $("sources").innerHTML = "<h3>Quellen</h3><div class='empty'>Noch keine Quellen.</div>";
+    setMode(mode);
+  }
+  if (v === "archive") { loadDocs(); pollIngest(); }
+  if (v === "audit") loadAudit();
+  if (v === "admin") loadAdmin();
+}
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => switchView(b.dataset.view));
+
+// ---------- Status ----------
+function dot(id, ok) { $(id).className = "dot " + (ok ? "ok" : "bad"); }
+async function health() {
+  try {
+    const h = await api("/api/health");
+    dot("st-llm", h.llm); dot("st-embed", h.embed); dot("st-gw", h.gateway && h.gateway.ok);
+    dot("st-fr", h.gateway && h.gateway.frontier_configured);
+    const g = h.gateway || {};
+    $("st-fr").parentElement.title = g.frontier_backend === "abo" ? "Zugang: Claude-Abo (Claude Code)" : g.frontier_backend === "api" ? "Zugang: API-Schlüssel" : "Nicht konfiguriert";
+    $("st-llm").parentElement.title = h.detail || "";
+  } catch (e) { ["st-llm", "st-embed", "st-gw", "st-fr"].forEach((i) => dot(i, false)); }
+}
+
+// ---------- Archiv ----------
+let pollTimer = null;
+function renderStats(s) {
+  $("stats").innerHTML = Object.entries(s || {}).filter(([, v]) => typeof v !== "object")
+    .map(([k, v]) => `<span>${esc(k)}: <b>${esc(v)}</b></span>`).join("");
+}
+async function pollIngest() {
+  clearTimeout(pollTimer);
+  try {
+    const s = await api("/api/ingest/status");
+    const pct = s.total ? Math.round(100 * s.done / s.total) : (s.running ? 0 : 100);
+    $("ingest-bar").style.width = pct + "%";
+    $("ingest-btn").disabled = !!s.running;
+    $("ingest-text").textContent = s.running
+      ? `Indexiere ${s.done || 0} von ${s.total || "?"}${s.current ? " – " + s.current : ""}`
+      : (s.finished_on ? `Zuletzt abgeschlossen: ${s.finished_on}${s.summary ? " · " + (typeof s.summary === "string" ? s.summary : JSON.stringify(s.summary)) : ""}` : "Noch nicht indexiert.");
+    if (s.errors && s.errors.length) $("ingest-text").textContent += ` · ${s.errors.length} Fehler`;
+    renderStats(s.stats);
+    if (s.running) pollTimer = setTimeout(pollIngest, 2000); else if (s.finished_on) loadDocs();
+  } catch (e) { $("ingest-text").textContent = "Status nicht verfügbar: " + e.message; }
+}
+async function loadDocs() {
+  try {
+    const docs = await api("/api/documents");
+    $("doc-table").innerHTML = docs.length ? docs.map((d) => `<tr style="cursor:pointer" data-id="${esc(d.id)}" data-kind="${esc(d.kind)}" data-path="${esc(d.rel_path)}">
+      <td>${esc(d.title || d.rel_path)}<div class="s" style="font-size:11px;color:var(--muted)">${esc(d.rel_path)}</div></td>
+      <td>${esc(d.project)}</td><td>${esc(d.kind)}</td><td>${esc(d.status)}</td><td>${esc(d.note)}</td><td>${esc(d.n_chunks)}</td></tr>`).join("")
+      : `<tr><td colspan="6" class="empty">Noch keine Dokumente indexiert.</td></tr>`;
+    $("doc-table").querySelectorAll("tr[data-id]").forEach((tr) => tr.onclick = () =>
+      openPreview(tr.dataset.id, 1, tr.dataset.kind, tr.cells[0].firstChild.textContent, tr.dataset.path));
+  } catch (e) { $("doc-table").innerHTML = `<tr><td colspan="6">${esc(e.message)}</td></tr>`; }
+}
+$("ingest-btn").onclick = async () => {
+  $("ingest-btn").disabled = true;
+  try { await api("/api/ingest?force=" + $("ingest-force").checked, {method: "POST"}); } catch (e) { alert(e.message); }
+  pollIngest();
+};
+
+// ---------- Protokoll ----------
+async function loadAudit() {
+  try {
+    const r = await api("/api/audit?limit=100");
+    $("audit-error").style.display = r.error ? "block" : "none"; $("audit-error").textContent = r.error || "";
+    const rows = r.entries || [];
+    $("audit-table").innerHTML = rows.length ? rows.map((e, i) => {
+      const p = typeof e.payload === "string" ? e.payload : JSON.stringify(e.payload, null, 1);
+      const short = (p || "").length > 160;
+      const dec = String(e.decision || "");
+      return `<tr><td>${esc(String(e.timestamp || "").slice(0, 10))}<br>${esc(String(e.timestamp || "").slice(11, 19))}</td><td>${esc(e.kind)}</td>
+        <td class="${/block|deny/i.test(dec) ? "dec-block" : "dec-allow"}">${esc(dec)}</td>
+        <td>${esc(e.reason)}${(e.matches || []).length ? "<div>" + e.matches.map((m) => `<span class="chip">${esc(typeof m === "string" ? m : JSON.stringify(m))}</span>`).join("") + "</div>" : ""}</td>
+        <td><div class="payload" id="pl-${i}" data-full="${esc(p)}">${esc(short ? p.slice(0, 160) + " …" : p)}</div>
+        ${short ? `<button class="btn small" data-i="${i}">Mehr</button>` : ""}</td></tr>`;
+    }).join("") : `<tr><td colspan="5" class="empty">Keine Einträge.</td></tr>`;
+    $("audit-table").querySelectorAll("button[data-i]").forEach((b) => b.onclick = () => {
+      const el = $("pl-" + b.dataset.i), full = el.dataset.full;
+      if (b.textContent === "Mehr") { el.textContent = full; b.textContent = "Weniger"; }
+      else { el.textContent = full.slice(0, 160) + " …"; b.textContent = "Mehr"; }
+    });
+  } catch (e) { $("audit-error").style.display = "block"; $("audit-error").textContent = e.message; }
+}
+$("audit-reload").onclick = loadAudit;
+
+// Grenze zwischen „Grund“ und „Inhalt“ per Ziehen verschieben; die Breite bleibt im Browser gespeichert.
+const grundTh = $("audit-grund"), griff = $("audit-griff");
+if (localStorage.getItem("auditSpalteGrund")) grundTh.style.width = localStorage.getItem("auditSpalteGrund");
+griff.onpointerdown = (ev) => {
+  ev.preventDefault(); griff.setPointerCapture(ev.pointerId);
+  const links = grundTh.getBoundingClientRect().left;
+  const max = grundTh.closest("table").clientWidth - 495;  // 295 px feste Spalten + mindestens 200 px „Inhalt“
+  griff.onpointermove = (m) => { grundTh.style.width = Math.max(70, Math.min(m.clientX - links, max)) + "px"; };
+  griff.onlostpointercapture = () => { griff.onpointermove = null; localStorage.setItem("auditSpalteGrund", grundTh.style.width); };
+};
+
+// ---------- Administration ----------
+let adm = null;  // {teams, all_models, settings}
+const toggleIn = (arr, v, on) => { const i = arr.indexOf(v); if (on && i < 0) arr.push(v); if (!on && i >= 0) arr.splice(i, 1); };
+function normSettings(s) {
+  s = s || {};
+  return {frontier_teams: [...(s.frontier_teams || [])], auto_claude_teams: [...(s.auto_claude_teams || [])],
+          allowed_models: [...(s.allowed_models || [])], default_model: s.default_model || "",
+          extra_blocklist: [...(s.extra_blocklist || [])], auto_criteria: {...(s.auto_criteria || {})}};
+}
+function fillCriteria() {
+  const c = adm.settings.auto_criteria;
+  $("adm-no-answer").checked = !!c.no_answer;
+  $("adm-no-conf").checked = !!c.no_confidential;
+  $("adm-score").value = c.min_score ?? 0;
+  $("adm-keywords").value = (c.keywords || []).join("\n");
+}
+function readCriteria() {
+  return {no_answer: $("adm-no-answer").checked, no_confidential: $("adm-no-conf").checked,
+          min_score: parseFloat($("adm-score").value) || 0,
+          keywords: $("adm-keywords").value.split("\n").map((x) => x.trim()).filter(Boolean)};
+}
+function showAdmMsg(text, ok) { $("adm-msg").className = ok ? "ok-msg" : "err-msg"; $("adm-msg").textContent = text; }
+async function loadAdmin() {
+  $("adm-error").style.display = "none"; $("adm-msg").textContent = "";
+  try {
+    adm = await api("/api/admin/settings");
+    adm.settings = normSettings(adm.settings);
+    $("adm-block").value = adm.settings.extra_blocklist.join("\n");
+    fillCriteria();
+    renderAdmin();
+  } catch (e) { $("adm-error").style.display = "block"; $("adm-error").textContent = e.message; }
+  loadUsage();
+}
+function renderAdmin() {
+  const s = adm.settings, teams = adm.teams || [], models = adm.all_models || [];
+  $("adm-teams").innerHTML = teams.length ? teams.map((t) => {
+    const fr = s.frontier_teams.includes(t);
+    return `<tr><td>${esc(t)}</td>
+      <td class="c"><input type="checkbox" data-k="fr" data-v="${esc(t)}"${fr ? " checked" : ""}></td></tr>`;
+  }).join("") : `<tr><td colspan="2" class="empty">Keine Teams.</td></tr>`;
+  $("adm-auto-teams").innerHTML = teams.map((t) => {
+    const fr = s.frontier_teams.includes(t), au = fr && s.auto_claude_teams.includes(t);
+    return `<label><input type="checkbox" data-k="au" data-v="${esc(t)}"${au ? " checked" : ""}${fr ? "" : " disabled"}> ${esc(t)}</label>`;
+  }).join("");
+  $("adm-models").innerHTML = models.length ? models.map((m) => {
+    const on = s.allowed_models.includes(m);
+    return `<tr><td>${esc(m)}</td>
+      <td class="c"><input type="checkbox" data-k="mo" data-v="${esc(m)}"${on ? " checked" : ""}></td>
+      <td class="c"><input type="radio" name="adm-default" data-k="de" data-v="${esc(m)}"${s.default_model === m ? " checked" : ""}${on ? "" : " disabled"}></td></tr>`;
+  }).join("") : `<tr><td colspan="3" class="empty">Keine Modelle.</td></tr>`;
+}
+// Änderungen in den Tabellen direkt in adm.settings übernehmen
+function onAdmChange(ev) {
+  const el = ev.target, k = el.dataset.k, v = el.dataset.v; if (!k || !adm) return;
+  const s = adm.settings;
+  if (k === "fr") { toggleIn(s.frontier_teams, v, el.checked); if (!el.checked) toggleIn(s.auto_claude_teams, v, false); }
+  if (k === "au") toggleIn(s.auto_claude_teams, v, el.checked);
+  if (k === "mo") {
+    toggleIn(s.allowed_models, v, el.checked);
+    if (!s.allowed_models.includes(s.default_model)) s.default_model = s.allowed_models[0] || "";
+  }
+  if (k === "de" && el.checked) s.default_model = v;
+  $("adm-msg").textContent = "";
+  renderAdmin();
+}
+$("adm-teams").addEventListener("change", onAdmChange);
+$("adm-models").addEventListener("change", onAdmChange);
+$("adm-auto-teams").addEventListener("change", onAdmChange);
+$("adm-save").onclick = async () => {
+  if (!adm) return;
+  const s = adm.settings;
+  s.extra_blocklist = [...new Set($("adm-block").value.split("\n").map((x) => x.trim()).filter(Boolean))];
+  s.auto_criteria = readCriteria();
+  s.auto_claude_teams = s.auto_claude_teams.filter((t) => s.frontier_teams.includes(t));
+  if (s.allowed_models.length && !s.allowed_models.includes(s.default_model)) {
+    return showAdmMsg("Das Standardmodell muss zu den freigegebenen Modellen gehören.", false);
+  }
+  $("adm-save").disabled = true;
+  try {
+    const r = await api("/api/admin/settings", {method: "PUT", body: JSON.stringify(s)});
+    if (r && r.settings) { adm.settings = normSettings(r.settings); $("adm-block").value = adm.settings.extra_blocklist.join("\n"); fillCriteria(); renderAdmin(); }
+    else { adm.settings = normSettings(r); $("adm-block").value = adm.settings.extra_blocklist.join("\n"); fillCriteria(); renderAdmin(); }
+    showAdmMsg("Gespeichert", true);
+    refreshMe();  // eigene Berechtigungen könnten sich geändert haben
+  } catch (e) { showAdmMsg(e.message, false); }
+  $("adm-save").disabled = false;
+};
+const MODE_LABEL = {local: "Lokal", frontier: "Claude", web: "Internet"};
+async function loadUsage() {
+  $("usage-error").style.display = "none";
+  try {
+    const u = await api("/api/admin/usage");
+    const n = (x) => esc(x ?? 0);
+    const bt = u.by_team || [], bu = u.by_user || [];
+    $("usage-team").innerHTML = bt.length ? bt.map((r) => `<tr><td>${esc(r.team)}</td><td>${n(r.local)}</td><td>${n(r.frontier)}</td><td>${n(r.frontier_auto)}</td><td>${n(r.web)}</td></tr>`).join("")
+      : `<tr><td colspan="5" class="empty">Keine Nutzung.</td></tr>`;
+    $("usage-user").innerHTML = bu.length ? bu.map((r) => `<tr><td>${esc(r.username)}</td><td>${esc(r.team)}</td><td>${n(r.local)}</td><td>${n(r.frontier)}</td><td>${n(r.frontier_auto)}</td><td>${n(r.web)}</td></tr>`).join("")
+      : `<tr><td colspan="6" class="empty">Keine Nutzung.</td></tr>`;
+    // Neueste zuerst, höchstens 50 Einträge
+    const rec = [...(u.recent || [])].sort((a, b) => String(b.timestamp || "").localeCompare(String(a.timestamp || ""))).slice(0, 50);
+    $("usage-recent").innerHTML = rec.length ? rec.map((r) => `<tr><td style="white-space:nowrap">${esc(r.timestamp)}</td><td>${esc(r.username)}</td><td>${esc(r.team)}</td>
+      <td>${esc(MODE_LABEL[r.mode] || r.mode)}</td><td>${esc(r.model ? String(r.model).replace(/^claude-/, "") : "")}</td><td>${r.auto ? "ja" : ""}</td></tr>`).join("")
+      : `<tr><td colspan="6" class="empty">Keine Einträge.</td></tr>`;
+  } catch (e) { $("usage-error").style.display = "block"; $("usage-error").textContent = e.message; }
+}
+$("usage-reload").onclick = loadUsage;
+
+// ---------- Anmeldung ----------
+function showLogin(msg) {
+  me = null; busy = false; chat = []; adm = null;
+  clearTimeout(pollTimer); clearInterval(healthTimer); healthTimer = null;
+  document.body.classList.remove("boot", "admin"); document.body.classList.add("anon");
+  $("modal").classList.remove("open");
+  $("transcript").innerHTML = ""; $("sources").innerHTML = "<h3>Quellen</h3><div class='empty'>Noch keine Quellen.</div>";
+  $("login-error").textContent = msg || "";
+  $("login-pass").value = "";
+  setTimeout(() => ($("login-user").value ? $("login-pass") : $("login-user")).focus(), 0);
+}
+// Berechtigungen aus /api/me auf die Oberfläche anwenden
+function applyMe() {
+  document.body.classList.toggle("admin", isAdmin());
+  $("who").textContent = (me.name || me.username) + (me.team ? " · " + me.team : "");
+  $("auto-claude").checked = canAuto() && lsGet("auto-claude") === "1";
+  fillModels();
+}
+function onLogin(m) {
+  me = m;
+  document.body.classList.remove("boot", "anon");
+  try { chat = JSON.parse(lsGet("chat") || "[]"); } catch (e) { chat = []; }
+  if (!Array.isArray(chat)) chat = [];
+  busy = false;
+  applyMe();
+  switchView("chat");
+  health(); if (!healthTimer) healthTimer = setInterval(health, 30000);
+}
+async function refreshMe() {
+  try {
+    me = await api("/api/me"); applyMe(); setMode();
+    if (!busy && $("view-chat").classList.contains("active")) renderTranscript();
+  } catch (e) { /* 401 wird in api() behandelt */ }
+}
+async function boot() {
+  try { onLogin(await api("/api/me")); }
+  catch (err) { if (err.status !== 401) showLogin("Server nicht erreichbar: " + err.message); }
+}
+$("login-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  const username = $("login-user").value.trim(), password = $("login-pass").value;
+  if (!username || !password) { $("login-error").textContent = "Bitte Benutzername und Passwort eingeben."; return; }
+  $("login-btn").disabled = true; $("login-error").textContent = "";
+  try {
+    const r = await fetch("/api/login", {method: "POST", headers: {"Content-Type": "application/json"}, credentials: "same-origin",
+                                         body: JSON.stringify({username, password})});
+    if (!r.ok) {
+      let d = ""; try { d = (await r.json()).detail; } catch (e) { d = ""; }
+      throw new Error(typeof d === "string" && d ? d : r.status === 401 ? "Benutzername oder Passwort falsch." : "Anmeldung fehlgeschlagen (" + r.status + ").");
+    }
+    await boot();
+  } catch (err) { $("login-error").textContent = err.message; }
+  $("login-btn").disabled = false;
+};
+$("logout").onclick = async () => {
+  try { await fetch("/api/logout", {method: "POST", credentials: "same-origin"}); } catch (e) {}
+  showLogin();
+};
+
+// ---------- Start ----------
+boot();
+</script>
+</body>
+</html>

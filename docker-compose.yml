@@ -1,0 +1,89 @@
+# Demo-MVP: KI-Recherche für das Architekturbüro
+#
+# Netzwerke:
+#   lan    – intern, KEIN Internetzugang (app, gateway, llm-bridge, edge)
+#   egress – normales Docker-Netz mit Internet (nur gateway, llm-bridge, edge)
+#
+# Die App hängt ausschließlich im internen Netz. Sie erreicht
+#   - die lokalen Modelle nur über llm-bridge (leitet nur an oMLX auf dem Mac weiter),
+#   - das Internet nur über das Gateway (Filter, DLP, Protokoll).
+# edge veröffentlicht die Oberfläche auf http://localhost:8080 (nur eingehend).
+
+name: archi-ai
+
+networks:
+  lan:
+    internal: true
+  egress: {}
+
+services:
+  app:
+    build: ./app
+    env_file: .env
+    environment:
+      LLM_BASE_URL: http://llm-bridge:8000/v1
+      EMBED_BASE_URL: http://llm-bridge:8000/v1
+      GATEWAY_URL: http://gateway:9000
+      ARCHIVE_DIR: /archive
+      DATA_DIR: /data
+      # Zugangsdaten für das Frontier-Modell kennt nur das Gateway
+      ANTHROPIC_API_KEY: ""
+      CLAUDE_CODE_OAUTH_TOKEN: ""
+    volumes:
+      - ${ARCHIVE_HOST_DIR:-./archive}:/archive:ro
+      - ./data/app:/data
+    networks: [lan]
+    depends_on: [gateway, llm-bridge, mssql]
+    restart: unless-stopped
+
+  # RAG-Datenbank: SQL Server 2022 (Developer Edition). Produktion: SQL Server 2025 mit nativem VECTOR-Typ (MSSQL_NATIVE_VECTOR=true).
+  # Auf Apple Silicon läuft das amd64-Image über Rosetta-Emulation.
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    platform: linux/amd64
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_PASSWORD}
+    # Nur im internen Netz: die Datenbank mit den Archivinhalten hat keinen Internetzugang.
+    volumes:
+      - ./data/mssql:/var/opt/mssql/data
+    networks: [lan]
+    restart: unless-stopped
+
+  gateway:
+    build: ./gateway
+    # Bewusst ohne env_file: das Gateway erhält keine Datenbank- oder Anmeldedaten.
+    environment:
+      LOG_DIR: /logs
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      FRONTIER_MODELS: ${FRONTIER_MODELS:-claude-opus-5-5,claude-sonnet-5-5,claude-haiku-5-5,claude-fable-5-2}
+      FRONTIER_MODEL: ${FRONTIER_MODEL:-}
+    volumes:
+      - ./data/gateway:/logs
+    networks: [lan, egress]
+    restart: unless-stopped
+
+  # Weiterleitung zu den Modell-Servern auf dem Mac (Metal-GPU, nicht in Docker).
+  # Leitet ausschließlich diesen Port weiter – kein allgemeiner Internetzugang für die App.
+  llm-bridge:
+    image: alpine/socat:latest
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        socat TCP-LISTEN:8000,fork,reuseaddr TCP:host.docker.internal:${OMLX_PORT:-8000} &
+        wait
+    networks: [lan, egress]
+    restart: unless-stopped
+
+  edge:
+    image: nginx:alpine
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    networks: [lan, egress]
+    depends_on: [app]
+    restart: unless-stopped
